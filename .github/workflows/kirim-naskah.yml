@@ -7,6 +7,9 @@ on:
   # Supaya kamu bisa uji coba manual kapan saja lewat tombol Run workflow
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   kirim-naskah:
     runs-on: ubuntu-latest
@@ -29,3 +32,10 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python agent.py
+
+      - name: Simpan riwayat topik ke repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add riwayat_topik.txt
+          git diff --staged --quiet || (git commit -m "chore: perbarui riwayat topik naskah" && git push)
