@@ -1,0 +1,31 @@
+name: Kirim Naskah Kuliner Harian
+
+on:
+  schedule:
+    # 22:00 UTC = 05:00 WIB (berjalan otomatis setiap hari)
+    - cron: '0 22 * * *'
+  # Supaya kamu bisa uji coba manual kapan saja lewat tombol Run workflow
+  workflow_dispatch:
+
+jobs:
+  kirim-naskah:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Ambil file dari repository
+        uses: actions/checkout@v4
+
+      - name: Siapkan Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Gemini SDK
+        run: pip install google-genai
+
+      - name: Buat dan kirim naskah ke Telegram
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python agent.py
