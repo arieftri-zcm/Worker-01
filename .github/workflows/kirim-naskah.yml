@@ -13,6 +13,7 @@ permissions:
 jobs:
   kirim-naskah:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
 
     steps:
       - name: Ambil file dari repository
@@ -32,10 +33,15 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python agent.py
-
+        
       - name: Simpan riwayat topik ke repository
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add riwayat_topik.txt
-          git diff --staged --quiet || (git commit -m "chore: perbarui riwayat topik naskah" && git push)
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: perbarui riwayat topik naskah"
+            git pull --rebase --autostash origin main
+            git push origin main
+          fi
+        
