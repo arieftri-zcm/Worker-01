@@ -16,6 +16,17 @@ if not all([GEMINI_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID]):
 wib = timezone(timedelta(hours=7))
 hari_ini = datetime.now(wib).strftime("%d/%m/%Y")
 
+# Baca riwayat topik sebelumnya (maksimal 100 topik terakhir agar prompt tetap ringan)
+HISTORY_FILE = "riwayat_topik.txt"
+riwayat_list = []
+
+if os.path.exists(HISTORY_FILE):
+    with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+        riwayat_list = [baris.strip() for baris in f if baris.strip()]
+
+riwayat_terakhir = riwayat_list[-100:]
+teks_riwayat = "\n".join(f"- {item}" for item in riwayat_terakhir) if riwayat_terakhir else "(Belum ada riwayat)"
+
 # Inisialisasi Gemini
 client = genai.Client(api_key=GEMINI_API_KEY)
 
@@ -23,10 +34,13 @@ prompt = f"""
 Kamu adalah penulis naskah TikTok khusus topik kuliner Indonesia.
 Tanggal hari ini: {hari_ini}.
 
-Buatkan 1 naskah video TikTok durasi sekitar 30 detik (sekitar 70-85 kata untuk voiceover).
+Daftar judul/topik yang SUDAH PERNAH dibahas (JANGAN ulangi topik atau menu yang sama atau terlalu mirip):
+{teks_riwayat}
+
+Buatkan 1 naskah video TikTok BARU durasi sekitar 30 detik (sekitar 70-85 kata untuk voiceover).
 Gaya bahasa: santai kayak ngobrol sama teman, hangat, tidak kaku, tidak pakai bahasa iklan berlebihan.
 
-Pilih 1 ide kuliner yang bervariasi setiap hari (misalnya jajanan pinggir jalan, makanan rumahan, rekomendasi menu sarapan/makan siang, atau tips makan enak).
+Pilih 1 ide kuliner yang bervariasi dan berbeda dari daftar riwayat di atas (misalnya jajanan pinggir jalan, makanan rumahan, rekomendasi menu sarapan/makan siang, atau tips makan enak).
 
 Tulis hasilnya dalam format rapi dan polos (tanpa tanda bintang ** atau simbol markdown):
 JUDUL IDE:
@@ -72,4 +86,22 @@ with urllib.request.urlopen(req) as res:
     if not hasil.get("ok"):
         raise RuntimeError(f"Gagal kirim ke Telegram: {hasil}")
 
-print("Berhasil membuat naskah dan mengirim ke Telegram.")
+# Ambil judul ide baru untuk disimpan ke riwayat
+judul_baru = ""
+baris_naskah = [b.strip() for b in naskah.splitlines() if b.strip()]
+for i, baris in enumerate(baris_naskah):
+    if baris.upper().startswith("JUDUL IDE:"):
+        sisa = baris.split(":", 1)[1].strip()
+        if sisa:
+            judul_baru = sisa
+        elif i + 1 < len(baris_naskah):
+            judul_baru = baris_naskah[i + 1]
+        break
+
+if not judul_baru:
+    judul_baru = baris_naskah[0][:80] if baris_naskah else "Tanpa judul"
+
+with open(HISTORY_FILE, "a", encoding="utf-8") as f:
+    f.write(f"[{hari_ini}] {judul_baru}\n")
+
+print(f"Berhasil kirim ke Telegram & mencatat riwayat: {judul_baru}")
