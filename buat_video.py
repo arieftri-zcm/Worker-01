@@ -13,16 +13,44 @@ TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 PIXABAY_API_KEY = os.environ.get("PIXABAY_API_KEY", "").strip()
 
-VOICE = "id-ID-ArdiNeural"  # Ganti ke "id-ID-GadisNeural" jika ingin suara wanita
+CONFIG_FILE = "pengaturan.json"
 ACTIVE_FILE = "naskah_aktif.json"
 AUDIO_FILE = "suara.mp3"
 SUBTITLE_FILE = "teks.ass"
 OUTPUT_VIDEO = "video.mp4"
 
+# Pengaturan bawaan jika pengaturan.json belum ada
+DEFAULT_VOICE = "id-ID-ArdiNeural"
+DEFAULT_FALLBACK_KEYWORDS = [
+    "indonesian street food",
+    "delicious food cooking",
+    "hot noodle bowl",
+    "asian food dining",
+]
+
 
 def berhenti(pesan):
     print("\n=== BERHENTI ===\n" + pesan)
     sys.exit(1)
+
+
+def muat_pengaturan():
+    suara = DEFAULT_VOICE
+    cadangan = list(DEFAULT_FALLBACK_KEYWORDS)
+    if os.path.exists(CONFIG_FILE):
+        try:
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            if isinstance(cfg, dict):
+                suara = str(cfg.get("suara") or suara).strip()
+                cfg_kw = cfg.get("kata_kunci_cadangan")
+                if isinstance(cfg_kw, list):
+                    bersih = [str(k).strip() for k in cfg_kw if str(k).strip()]
+                    if bersih:
+                        cadangan = bersih
+        except Exception as e:
+            print(f"Peringatan: gagal membaca {CONFIG_FILE} ({e}), pakai pengaturan bawaan.")
+    return suara, cadangan
 
 
 def format_waktu_ass(detik):
@@ -78,9 +106,10 @@ def buat_subtitle_ass(naskah, durasi_total):
         f.write(header + "\n".join(baris) + "\n")
 
 
-def unduh_klip_pixabay(keywords, target_jumlah=6):
-    """Mengunduh klip video kuliner dari Pixabay."""
-    daftar_kata = list(keywords) + ["street food", "asian food", "delicious food"]
+def unduh_klip_pixabay(keywords, fallback_keywords, target_jumlah=6):
+    """Mengunduh klip video dari Pixabay berdasarkan kata kunci naskah & cadangan dari pengaturan.json."""
+    gabungan = list(keywords) + list(fallback_keywords)
+    daftar_kata = list(dict.fromkeys(k.strip() for k in gabungan if k.strip()))
     klip_terpakai = set()
     file_klip = []
 
@@ -139,7 +168,7 @@ def unduh_klip_pixabay(keywords, target_jumlah=6):
                 continue
 
     if not file_klip:
-        berhenti("Tidak ada klip yang berhasil diunduh dari Pixabay.")
+        berhenti("Tidak ada klip yang berhasil diunduh dari Pixabay. Coba cek kata kunci di naskah_aktif.json atau pengaturan.json.")
     return file_klip
 
 
@@ -190,19 +219,21 @@ def main():
     if not os.path.exists(ACTIVE_FILE):
         berhenti(f"File {ACTIVE_FILE} belum ada. Jalankan workflow Kirim Naskah dulu.")
 
+    suara, fallback_keywords = muat_pengaturan()
+
     with open(ACTIVE_FILE, "r", encoding="utf-8") as f:
         data = json.load(f)
 
-    judul = data.get("judul", "Video Kuliner")
+    judul = data.get("judul", "Video TikTok")
     naskah = data.get("naskah", "").strip()
     keywords = data.get("keywords", [])
 
     if not naskah:
         berhenti("Isi naskah di naskah_aktif.json kosong.")
 
-    print("1. Membuat audio narasi dengan edge-tts...")
+    print(f"1. Membuat audio narasi dengan edge-tts (suara: {suara})...")
     subprocess.run(
-        ["edge-tts", "--voice", VOICE, "--text", naskah, "--write-media", AUDIO_FILE],
+        ["edge-tts", "--voice", suara, "--text", naskah, "--write-media", AUDIO_FILE],
         check=True,
     )
 
@@ -217,8 +248,8 @@ def main():
     print(f"Durasi audio: {durasi:.2f} detik")
 
     print("2. Mengunduh klip video dari Pixabay...")
-    jumlah_klip = max(3, min(10, round(durasi / 3.5)))
-    klip_list = unduh_klip_pixabay(keywords, target_jumlah=jumlah_klip)
+    jumlah_klip = max(3, min(12, round(durasi / 3.5)))
+    klip_list = unduh_klip_pixabay(keywords, fallback_keywords, target_jumlah=jumlah_klip)
 
     print("3. Membuat subtitle TikTok...")
     buat_subtitle_ass(naskah, durasi)
