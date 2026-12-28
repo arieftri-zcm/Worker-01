@@ -13,35 +13,26 @@ permissions:
 jobs:
   kirim-naskah:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
 
     steps:
       - name: Ambil file dari repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Siapkan Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install Gemini SDK
-        run: pip install google-genai
-
-      - name: Buat dan kirim naskah ke Telegram
+      - name: Buat naskah dan kirim ke Telegram
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python agent.py
-        
-      - name: Simpan riwayat topik ke repository
+        run: python3 agent.py
+
+      - name: Simpan riwayat dan naskah aktif
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add riwayat_topik.txt
+          git add riwayat_topik.txt naskah_aktif.json
           if ! git diff --staged --quiet; then
-            git commit -m "chore: perbarui riwayat topik naskah"
+            git commit -m "chore: perbarui riwayat topik dan naskah aktif"
             git pull --rebase --autostash origin main
             git push origin main
           fi
-        
