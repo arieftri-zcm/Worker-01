@@ -13,18 +13,45 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 if not all([GEMINI_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID]):
     raise ValueError("Pastikan GEMINI_API_KEY, TELEGRAM_BOT_TOKEN, dan TELEGRAM_CHAT_ID sudah ada di GitHub Secrets.")
 
-# Dicoba berurutan jika model utama sedang padat (503) atau batas sementara (429)
 MODEL_LIST = [
     "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
 ]
 
-wib = timezone(timedelta(hours=7))
-hari_ini = datetime.now(wib).strftime("%d/%m/%Y")
-
+CONFIG_FILE = "pengaturan.json"
 HISTORY_FILE = "riwayat_topik.txt"
 ACTIVE_FILE = "naskah_aktif.json"
+
+# Nilai bawaan jika pengaturan.json belum ada
+pengaturan = {
+    "tema": "kuliner Indonesia",
+    "durasi_detik": 30,
+    "gaya_bahasa": "santai kayak ngobrol sama teman, hangat, tidak kaku, tidak pakai bahasa iklan berlebihan",
+    "kata_kunci_cadangan": [
+        "indonesian street food",
+        "delicious food cooking",
+        "hot noodle bowl",
+        "asian food dining",
+    ],
+    "suara": "id-ID-ArdiNeural",
+}
+
+if os.path.exists(CONFIG_FILE):
+    with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+        pengaturan.update(json.load(f))
+
+tema = str(pengaturan["tema"]).strip()
+durasi_detik = int(pengaturan["durasi_detik"])
+gaya_bahasa = str(pengaturan["gaya_bahasa"]).strip()
+cadangan_keywords = pengaturan.get("kata_kunci_cadangan", [])
+
+# Perkiraan jumlah kata untuk narasi santai (~2.3 - 2.7 kata per detik)
+kata_min = max(25, round(durasi_detik * 2.3))
+kata_max = max(kata_min + 10, round(durasi_detik * 2.7))
+
+wib = timezone(timedelta(hours=7))
+hari_ini = datetime.now(wib).strftime("%d/%m/%Y")
 
 riwayat_list = []
 if os.path.exists(HISTORY_FILE):
@@ -35,20 +62,21 @@ riwayat_terakhir = riwayat_list[-50:]
 teks_riwayat = "\n".join(f"- {item}" for item in riwayat_terakhir) if riwayat_terakhir else "(Belum ada riwayat)"
 
 prompt = f"""
-Kamu adalah penulis naskah TikTok khusus topik kuliner Indonesia.
+Kamu adalah penulis naskah TikTok khusus topik: {tema}.
 Tanggal hari ini: {hari_ini}.
 
-Daftar judul/topik yang SUDAH PERNAH dibahas (JANGAN ulangi topik atau menu yang sama atau terlalu mirip):
+Daftar judul/topik yang SUDAH PERNAH dibahas (JANGAN ulangi topik atau bahasan yang sama atau terlalu mirip):
 {teks_riwayat}
 
 Tugasmu dalam 1 respons JSON valid (tanpa teks tambahan di luar JSON):
-1. Buat 1 naskah voiceover TikTok durasi sekitar 30 detik (70-85 kata), gaya bahasa santai kayak ngobrol sama teman, hangat, tidak kaku, tidak pakai bahasa iklan berlebihan.
-2. Naskah WAJIB polos: hanya kalimat yang diucapkan (tanpa tanda bintang, tanpa judul, tanpa keterangan HOOK/ISI/CTA).
-3. Berikan 4 kata kunci pencarian video stok Pixabay dalam bahasa Inggris (2-3 kata per item, visual kuliner yang jelas dan mudah dicari, misalnya "street food cooking", "spicy noodle bowl").
+1. Buat 1 naskah voiceover TikTok durasi sekitar {durasi_detik} detik ({kata_min}-{kata_max} kata).
+2. Gaya bahasa: {gaya_bahasa}.
+3. Naskah WAJIB polos: hanya kalimat yang diucapkan (tanpa tanda bintang, tanpa judul, tanpa keterangan HOOK/ISI/CTA).
+4. Berikan 4 kata kunci pencarian video stok Pixabay dalam bahasa Inggris (2-3 kata per item, visual yang jelas dan sesuai tema).
 
 Format JSON wajib persis seperti ini:
 {{
-  "judul": "Judul singkat ide kuliner",
+  "judul": "Judul singkat ide konten",
   "naskah": "Kalimat voiceover utuh dari pembuka sampai ajakan komentar.",
   "keywords": ["keyword 1", "keyword 2", "keyword 3", "keyword 4"]
 }}
@@ -81,7 +109,7 @@ def panggil_gemini(prompt_text):
                 if e.code in (401, 403):
                     raise RuntimeError(f"API Key Gemini ditolak ({e.code}): {detail}")
                 if e.code == 404:
-                    break  # Langsung pindah ke model berikutnya
+                    break
             except (urllib.error.URLError, TimeoutError) as e:
                 catatan_error.append(f"{model} (percobaan {coba + 1}): {e}")
             time.sleep(4)
@@ -99,24 +127,24 @@ naskah = " ".join(data["naskah"].split())
 keywords = [k.strip() for k in data.get("keywords", []) if k.strip()][:4]
 
 if not keywords:
-    keywords = ["indonesian street food", "delicious food cooking", "hot noodle bowl", "asian food dining"]
+    keywords = cadangan_keywords
 
-# Simpan naskah aktif untuk diproses menjadi video di workflow ke-2
 with open(ACTIVE_FILE, "w", encoding="utf-8") as f:
     json.dump({
         "tanggal": hari_ini,
+        "tema": tema,
+        "durasi_detik": durasi_detik,
         "judul": judul,
         "naskah": naskah,
         "keywords": keywords,
     }, f, ensure_ascii=False, indent=2)
 
-# Catat riwayat agar besok topik tidak berulang
 with open(HISTORY_FILE, "a", encoding="utf-8") as f:
     f.write(f"[{hari_ini}] {judul}\n")
 
-# Kirim draf naskah ke Telegram untuk dicek dulu
 pesan = (
-    f"Draf Naskah TikTok Kuliner ({hari_ini})\n"
+    f"Draf Naskah TikTok ({hari_ini})\n"
+    f"Tema: {tema} | Target: {durasi_detik} detik\n"
     f"Judul: {judul}\n\n"
     f"{naskah}\n\n"
     f"Kata kunci Pixabay: {', '.join(keywords)}\n\n"
