@@ -1,7 +1,10 @@
 name: Buat Video
 
 on:
-  # Hanya berjalan saat kamu klik "Run workflow" setelah cek naskah
+  schedule:
+    # 22:15 UTC = 05:15 WIB (otomatis jalan 15 menit setelah naskah 05:00 WIB)
+    - cron: '15 22 * * *'
+  # Tetap bisa dijalankan manual kapan saja lewat tombol Run workflow
   workflow_dispatch:
 
 jobs:
