@@ -2,13 +2,18 @@ name: Kirim Naskah Kuliner Harian
 
 on:
   schedule:
-    # 22:00 UTC = 05:00 WIB (berjalan otomatis setiap hari)
+    # 22:00 UTC = 05:00 WIB (otomatis setiap hari)
     - cron: '0 22 * * *'
-  # Supaya kamu bisa uji coba manual kapan saja lewat tombol Run workflow
+  # Tetap bisa dijalankan manual kapan saja lewat tombol Run workflow
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# Mencegah bentrok git push jika workflow berjalan bersamaan
+concurrency:
+  group: worker-naskah-video
+  cancel-in-progress: false
 
 jobs:
   kirim-naskah:
@@ -27,6 +32,7 @@ jobs:
         run: python3 agent.py
 
       - name: Simpan riwayat dan naskah aktif
+        if: success()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
