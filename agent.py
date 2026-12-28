@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -11,6 +12,13 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
 if not all([GEMINI_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID]):
     raise ValueError("Pastikan GEMINI_API_KEY, TELEGRAM_BOT_TOKEN, dan TELEGRAM_CHAT_ID sudah ada di GitHub Secrets.")
+
+# Dicoba berurutan jika model utama sedang padat (503) atau batas sementara (429)
+MODEL_LIST = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+]
 
 wib = timezone(timedelta(hours=7))
 hari_ini = datetime.now(wib).strftime("%d/%m/%Y")
@@ -46,29 +54,42 @@ Format JSON wajib persis seperti ini:
 }}
 """
 
-url_gemini = (
-    "https://generativelanguage.googleapis.com/v1beta/models/"
-    f"gemini-3.8-flash:generateContent?key={GEMINI_API_KEY}"
-)
-body_gemini = json.dumps({
-    "contents": [{"parts": [{"text": prompt}]}],
-    "generationConfig": {"responseMimeType": "application/json"},
-}).encode("utf-8")
 
-req_gemini = urllib.request.Request(
-    url_gemini,
-    data=body_gemini,
-    headers={"Content-Type": "application/json"},
-    method="POST",
-)
+def panggil_gemini(prompt_text):
+    body = json.dumps({
+        "contents": [{"parts": [{"text": prompt_text}]}],
+        "generationConfig": {"responseMimeType": "application/json"},
+    }).encode("utf-8")
 
-try:
-    with urllib.request.urlopen(req_gemini, timeout=90) as res:
-        resp_data = json.loads(res.read().decode("utf-8"))
-except urllib.error.HTTPError as e:
-    detail = e.read().decode("utf-8", errors="replace")[:300]
-    raise RuntimeError(f"Gemini API error ({e.code}): {detail}")
+    catatan_error = []
+    for model in MODEL_LIST:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_API_KEY}"
+        for coba in range(2):
+            req = urllib.request.Request(
+                url,
+                data=body,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=60) as res:
+                    print(f"Berhasil menggunakan model: {model}")
+                    return json.loads(res.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                detail = e.read().decode("utf-8", errors="replace")[:250]
+                catatan_error.append(f"{model} (percobaan {coba + 1}): HTTP {e.code} {detail}")
+                if e.code in (401, 403):
+                    raise RuntimeError(f"API Key Gemini ditolak ({e.code}): {detail}")
+                if e.code == 404:
+                    break  # Langsung pindah ke model berikutnya
+            except (urllib.error.URLError, TimeoutError) as e:
+                catatan_error.append(f"{model} (percobaan {coba + 1}): {e}")
+            time.sleep(4)
 
+    raise RuntimeError("Semua model Gemini gagal merespons:\n" + "\n".join(catatan_error))
+
+
+resp_data = panggil_gemini(prompt)
 raw_text = resp_data["candidates"][0]["content"]["parts"][0]["text"].strip()
 raw_text = re.sub(r"^```json\s*|\s*```$", "", raw_text, flags=re.IGNORECASE).strip()
 data = json.loads(raw_text)
