@@ -1,12 +1,12 @@
 {
-  "tema": "kuliner Indonesia",
+  "tema": "kucing",
   "durasi_detik": 30,
   "gaya_bahasa": "santai kayak ngobrol sama teman, hangat, tidak kaku, tidak pakai bahasa iklan berlebihan",
   "kata_kunci_cadangan": [
-    "indonesian street food",
-    "delicious food cooking",
-    "hot noodle bowl",
-    "asian food dining"
+    "cat eating",
+    "cat playing",
+    "cat meowing",
+    "curious cat"
   ],
   "suara": "id-ID-ArdiNeural"
 }
