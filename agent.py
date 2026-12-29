@@ -148,7 +148,7 @@ pesan = (
     f"Judul: {judul}\n\n"
     f"{naskah}\n\n"
     f"Kata kunci Pixabay: {', '.join(keywords)}\n\n"
-    "Kalau sudah oke, buka GitHub > Actions > Buat Video > Run workflow."
+    "Video sedang diproses otomatis, tunggu sebentar ya..."
 )
 
 url_tg = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
