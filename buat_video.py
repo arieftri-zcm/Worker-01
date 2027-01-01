@@ -375,11 +375,11 @@ def main():
             )
         else:
             filter_parts.append(
-                f"[{i}:v]fps=30,setsar=1,format=yuv420p,split=2[bg_raw{i}][fg_raw{i}];"
+                f"[{i}:v]fps=30,format=yuv420p,split=2[bg_raw{i}][fg_raw{i}];"
                 f"[bg_raw{i}]scale=1080:1920:force_original_aspect_ratio=increase,"
-                f"crop=1080:1920,boxblur=25:5[bg{i}];"
-                f"[fg_raw{i}]scale=1080:1920:force_original_aspect_ratio=decrease[fg{i}];"
-                f"[bg{i}][fg{i}]overlay=(W-w)/2:(H-h)/2,"
+                f"crop=1080:1920,setsar=1,boxblur=25:5[bg{i}];"
+                f"[fg_raw{i}]scale=1080:1920:force_original_aspect_ratio=decrease,setsar=1[fg{i}];"
+                f"[bg{i}][fg{i}]overlay=(W-w)/2:(H-h)/2,setsar=1,"
                 f"tpad=stop_mode=clone:stop_duration={dur_per_klip:.3f},"
                 f"trim=duration={dur_per_klip:.3f},setpts=PTS-STARTPTS[v{i}];"
             )
