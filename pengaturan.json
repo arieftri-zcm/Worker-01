@@ -1,12 +1,12 @@
 {
-  "tema": "kucing",
+  "tema": "fakta unik dan tingkah lucu kucing",
   "durasi_detik": 30,
   "gaya_bahasa": "santai kayak ngobrol sama teman, hangat, tidak kaku, tidak pakai bahasa iklan berlebihan",
   "kata_kunci_cadangan": [
-    "cat eating",
-    "cat playing",
-    "cat meowing",
-    "curious cat"
+    "cute cat",
+    "kitten playing",
+    "cat sleeping",
+    "cat close up"
   ],
   "suara": "id-ID-ArdiNeural"
 }
