@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import random
@@ -12,6 +13,15 @@ import uuid
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 PIXABAY_API_KEY = os.environ.get("PIXABAY_API_KEY", "").strip()
+BUFFER_API_KEY = os.environ.get("BUFFER_API_KEY", "").strip()
+BUFFER_CHANNEL_IDS = [
+    cid.strip()
+    for cid in os.environ.get("BUFFER_CHANNEL_IDS", "").split(",")
+    if cid.strip()
+]
+
+BUFFER_GRAPHQL_URL = "https://api.buffer.com"
+BUFFER_UPLOAD_URL = "https://uploads.buffer.com/uploads"
 
 CONFIG_FILE = "pengaturan.json"
 ACTIVE_FILE = "naskah_aktif.json"
@@ -100,7 +110,6 @@ def cocok_frasa(tags_lower, frasa):
     frasa = frasa.strip().lower()
     if not frasa:
         return False
-    # Izinkan bentuk jamak sederhana (s/es) untuk kata tunggal
     if " " not in frasa:
         return bool(re.search(rf"\b{re.escape(frasa)}(?:s|es)?\b", tags_lower))
     return bool(re.search(rf"\b{re.escape(frasa)}\b", tags_lower))
@@ -147,12 +156,8 @@ def unduh_klip_pixabay(
         berhenti("Tidak ada kata kunci pencarian Pixabay di naskah_aktif.json maupun pengaturan.json.")
 
     klip_terpakai = set()
-    hasil_klip = []  # list of dict: {"file": str, "vertikal": bool}
+    hasil_klip = []
 
-    # Urutan prioritas:
-    # 1. Vertikal asli + filter tag ketat (paling akurat & pas 9:16)
-    # 2. Semua orientasi + filter tag ketat (nanti dirender Fit+Blur agar utuh)
-    # 3. Semua orientasi + hanya tolak tags_dilarang (cadangan bila topik sangat spesifik)
     tahapan = [
         {"orientation": "vertical", "wajib_vertikal": True, "filter_sinonim": True, "pakai_kategori": bool(kategori)},
         {"orientation": "all", "wajib_vertikal": False, "filter_sinonim": True, "pakai_kategori": bool(kategori)},
@@ -291,6 +296,129 @@ def kirim_video_telegram(caption):
             berhenti(f"Gagal kirim video ke Telegram: {hasil}")
 
 
+def buffer_graphql(query, variables=None):
+    payload = {"query": query}
+    if variables:
+        payload["variables"] = variables
+    body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        BUFFER_GRAPHQL_URL,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {BUFFER_API_KEY}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=60) as res:
+        hasil = json.loads(res.read().decode("utf-8"))
+    if hasil.get("errors"):
+        raise RuntimeError(f"Buffer GraphQL error: {hasil['errors']}")
+    return hasil.get("data", {})
+
+
+def upload_video_ke_buffer(video_path, org_id):
+    with open(video_path, "rb") as f:
+        video_bytes = f.read()
+
+    if len(video_bytes) > 100 * 1024 * 1024:
+        raise RuntimeError("Ukuran video melebihi batas 100 MB untuk single-request upload Buffer.")
+
+    filename_b64 = base64.b64encode(os.path.basename(video_path).encode("utf-8")).decode("ascii")
+    org_b64 = base64.b64encode(org_id.encode("utf-8")).decode("ascii")
+
+    req = urllib.request.Request(
+        BUFFER_UPLOAD_URL,
+        data=video_bytes,
+        headers={
+            "Authorization": f"Bearer {BUFFER_API_KEY}",
+            "Tus-Resumable": "1.0.0",
+            "Content-Type": "application/offset+octet-stream",
+            "Upload-Length": str(len(video_bytes)),
+            "Upload-Metadata": f"filename {filename_b64},organizationId {org_b64}",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=180) as res:
+        hasil = json.loads(res.read().decode("utf-8"))
+
+    asset_id = hasil.get("id")
+    if not asset_id:
+        raise RuntimeError(f"Upload video ke Buffer gagal, tidak ada asset id: {hasil}")
+    return asset_id
+
+
+def posting_video_buffer(video_path, caption_text):
+    data_org = buffer_graphql("query { account { organizations { id } } }")
+    orgs = data_org.get("account", {}).get("organizations", [])
+    if not orgs:
+        raise RuntimeError("Tidak ada organization ditemukan pada akun Buffer ini.")
+    org_id = orgs[0]["id"]
+
+    data_ch = buffer_graphql(
+        """
+        query GetChannels($input: ChannelsInput!) {
+          channels(input: $input) {
+            id
+            name
+            service
+          }
+        }
+        """,
+        {"input": {"organizationId": org_id}},
+    )
+    semua_channel = data_ch.get("channels", [])
+    if BUFFER_CHANNEL_IDS:
+        target_channels = [c for c in semua_channel if c["id"] in BUFFER_CHANNEL_IDS]
+    else:
+        target_channels = semua_channel
+
+    if not target_channels:
+        raise RuntimeError("Tidak ada channel Buffer yang cocok untuk diposting.")
+
+    print("   - Mengunggah video.mp4 ke server Buffer...")
+    asset_id = upload_video_ke_buffer(video_path, org_id)
+    print(f"   - Upload selesai, asset ID: {asset_id}")
+
+    hasil_sukses = []
+    for ch in target_channels:
+        data_post = buffer_graphql(
+            """
+            mutation CreatePost($input: CreatePostInput!) {
+              createPost(input: $input) {
+                ... on PostActionSuccess {
+                  post {
+                    id
+                    status
+                  }
+                }
+                ... on MutationError {
+                  message
+                }
+              }
+            }
+            """,
+            {
+                "input": {
+                    "text": caption_text,
+                    "channelId": ch["id"],
+                    "schedulingType": "automatic",
+                    "mode": "addToQueue",
+                    "assets": [{"video": {"id": asset_id}}],
+                }
+            },
+        )
+        res_post = data_post.get("createPost", {})
+        if res_post.get("message"):
+            print(f"   - Gagal di {ch.get('service')} ({ch.get('name')}): {res_post['message']}")
+        else:
+            post_id = res_post.get("post", {}).get("id", "-")
+            print(f"   - Berhasil masuk antrean {ch.get('service')} ({ch.get('name')}) | Post ID: {post_id}")
+            hasil_sukses.append(f"{ch.get('service')}: {ch.get('name')}")
+
+    return hasil_sukses
+
+
 def main():
     if not all([TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, PIXABAY_API_KEY]):
         berhenti("Pastikan TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, dan PIXABAY_API_KEY ada di Secrets.")
@@ -413,7 +541,17 @@ def main():
 
     print("5. Mengirim video.mp4 beserta caption & hashtag (maks 5) ke Telegram...")
     kirim_video_telegram(caption_final)
-    print("Selesai! Video dan caption siap salin sudah dikirim ke Telegram.")
+    print("Selesai Telegram!")
+
+    if BUFFER_API_KEY:
+        print("6. Mengirim video + caption ke Buffer...")
+        try:
+            sukses_ch = posting_video_buffer(OUTPUT_VIDEO, caption_final)
+            print(f"Selesai Buffer! Channel berhasil: {sukses_ch}")
+        except Exception as e:
+            print(f"Peringatan: gagal kirim ke Buffer ({e}). Video Telegram tetap aman terkirim.")
+    else:
+        print("6. Lewati Buffer (BUFFER_API_KEY belum diset di env/Secrets).")
 
 
 if __name__ == "__main__":
