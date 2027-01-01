@@ -382,6 +382,19 @@ def posting_video_buffer(video_path, caption_text):
 
     hasil_sukses = []
     for ch in target_channels:
+        service = str(ch.get("service", "")).lower()
+        post_input = {
+            "text": caption_text,
+            "channelId": ch["id"],
+            "schedulingType": "automatic",
+            "mode": "addToQueue",
+            "assets": [{"video": {"id": asset_id}}],
+        }
+        if service == "facebook":
+            post_input["metadata"] = {"facebook": {"type": "reel"}}
+        elif service == "instagram":
+            post_input["metadata"] = {"instagram": {"type": "reel"}}
+
         data_post = buffer_graphql(
             """
             mutation CreatePost($input: CreatePostInput!) {
@@ -398,15 +411,7 @@ def posting_video_buffer(video_path, caption_text):
               }
             }
             """,
-            {
-                "input": {
-                    "text": caption_text,
-                    "channelId": ch["id"],
-                    "schedulingType": "automatic",
-                    "mode": "addToQueue",
-                    "assets": [{"video": {"id": asset_id}}],
-                }
-            },
+            {"input": post_input},
         )
         res_post = data_post.get("createPost", {})
         if res_post.get("message"):
